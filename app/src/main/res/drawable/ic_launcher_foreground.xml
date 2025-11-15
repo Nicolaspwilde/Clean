@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Tomato body (circle) - centered properly -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24 C43,24 34,33 34,44 C34,55 43,64 54,64 C65,64 74,55 74,44 C74,33 65,24 54,24 Z"/>
+    
+    <!-- Horizontal dotted line across middle (4 dots as circles using path) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M44,46.5 A2.5,2.5 0 1,1 44,41.5 A2.5,2.5 0 1,1 44,46.5 Z"/>
+    <path
+        android:fillColor="#000000"
+        android:pathData="M50,46.5 A2.5,2.5 0 1,1 50,41.5 A2.5,2.5 0 1,1 50,46.5 Z"/>
+    <path
+        android:fillColor="#000000"
+        android:pathData="M58,46.5 A2.5,2.5 0 1,1 58,41.5 A2.5,2.5 0 1,1 58,46.5 Z"/>
+    <path
+        android:fillColor="#000000"
+        android:pathData="M64,46.5 A2.5,2.5 0 1,1 64,41.5 A2.5,2.5 0 1,1 64,46.5 Z"/>
+    
+    <!-- Stem (vertical line) - adjusted for centered tomato -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24 L54,16 L50,16 L50,12 L58,12 L58,16 L54,16 Z"/>
+    
+    <!-- Leaf 1 (left) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,16 L46,14 L44,12 L47,14 L50,16 Z"/>
+    
+    <!-- Leaf 2 (left-center) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,16 L50,13 L48,11 L51,13 L52,16 Z"/>
+    
+    <!-- Leaf 3 (center-top) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,16 L54,12 L54,10 L54,12 L54,16 Z"/>
+    
+    <!-- Leaf 4 (right-center) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M56,16 L58,13 L60,11 L57,13 L56,16 Z"/>
+    
+    <!-- Leaf 5 (right) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58,16 L62,14 L64,12 L61,14 L58,16 Z"/>
+    
+</vector>
