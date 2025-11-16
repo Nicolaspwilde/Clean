@@ -2,15 +2,22 @@ package com.example.pomodorotimerfornothing
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.BrightnessLow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,136 +27,168 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.pomodorotimerfornothing.ui.AnimatedGlyph
 import com.example.pomodorotimerfornothing.ui.GlyphProgressFallback
 import com.example.pomodorotimerfornothing.ui.PresetsGrid
 import com.example.pomodorotimerfornothing.util.NotificationUtil
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 
 @Composable
-fun PomodoroTimerScreen(viewModel: PomodoroTimerViewModel) {
+fun PomodoroTimerScreen(
+    viewModel: PomodoroTimerViewModel,
+    isDarkTheme: Boolean,
+    onThemeToggle: () -> Unit
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val view = LocalView.current
 
-    // read state from viewModel
+    // ViewModel state
     val timeRemaining by remember { derivedStateOf { viewModel.timeRemaining } }
     val timerState by remember { derivedStateOf { viewModel.timerState } }
     val selectedPreset by remember { derivedStateOf { viewModel.selectedPreset } }
     val progress by remember { derivedStateOf { viewModel.progress } }
-    val initialMillis = remember(selectedPreset) {
-        val preset = viewModel.presets.getOrNull(selectedPreset)
 
-        if (preset?.durationMinutes == -1)
-            viewModel.customDurationMinutes * 60 * 1000L
-        else
-            (preset?.durationMinutes ?: 25) * 60 * 1000L
-    }
+    val labelText = viewModel.presets[selectedPreset].name
 
+    var showGlyphOverlay by remember { mutableStateOf(false) }
 
-    // one-shot finished overlay
-    var showGlyph by remember { mutableStateOf(false) }
-
-    // collect finished event to trigger AnimatedGlyph
+    // FINISH ANIMATION
     LaunchedEffect(viewModel) {
-        viewModel.events.collectLatest { ev ->
-            when (ev) {
-                is TimerEvent.Finished -> {
-                    showGlyph = true
-                    kotlinx.coroutines.delay(1200)
-                    showGlyph = false
-                }
+        viewModel.events.collectLatest { event ->
+            if (event is TimerEvent.Finished) {
+                showGlyphOverlay = true
+                kotlinx.coroutines.delay(1200)
+                showGlyphOverlay = false
             }
         }
     }
 
-    // Notification wiring: update on state/time changes
+    // NOTIFICATION SYNC
     LaunchedEffect(timerState, timeRemaining) {
         NotificationUtil.createChannelIfNeeded(context)
+
         when (timerState) {
             TimerState.RUNNING -> {
-                val total = initialMillis.coerceAtLeast(1L)
+                val total = viewModel.currentSessionInitialTimeMillis.coerceAtLeast(1L)
                 val elapsed = (total - timeRemaining).coerceAtLeast(0L)
-                val percent = ((elapsed.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
-                val timeText = viewModel.formatTime(timeRemaining)
-                NotificationUtil.showOrUpdateTimer(context, timeText, percent)
+                val percent = ((elapsed.toFloat() / total) * 100).toInt()
+
+                NotificationUtil.showOrUpdateTimer(
+                    context,
+                    viewModel.formatTime(timeRemaining),
+                    percent
+                )
             }
+
             TimerState.PAUSED -> {
-                val timeText = viewModel.formatTime(timeRemaining)
-                NotificationUtil.showOrUpdateTimer(context, "Paused • $timeText", null)
+                NotificationUtil.showOrUpdateTimer(
+                    context,
+                    "Paused • ${viewModel.formatTime(timeRemaining)}",
+                    null
+                )
             }
+
             else -> NotificationUtil.cancelTimerNotification(context)
         }
     }
 
-    // Main layout
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    // UI LAYOUT --------------------------------------------------------
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(top = 40.dp, bottom = 20.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 20.dp),
+                .padding(horizontal = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Title above presets
-            Text(
-                text = "PRESETS",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)
-            )
 
-            // Presets 2x2 grid (big boxes)
-            PresetsGrid(
-                presets = viewModel.presets,
-                selectedIndex = viewModel.selectedPreset,
-                onSelect = { idx ->
-                    // small haptic
-                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    viewModel.selectPreset(idx)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Center area: progress ring + circular dial
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-                // dotted progress fallback ring
-                GlyphProgressFallback(
-                    progress = progress,
-                    modifier = Modifier.size(320.dp),
-                    activeColor = Color(0xFFFF2D2D),
-                    inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                    dotCount = 60
-                )
-
-                // main circular dial (reuse your CircularTimerDial)
-                CircularTimerDial(
-                    modifier = Modifier.size(280.dp),
-                    currentMinutes = (viewModel.timeRemaining / 1000 / 60).toInt(),
-                    onTimeChange = { mins -> viewModel.setTimerFromDial(mins) },
-                    minMinutes = 1,
-                    maxMinutes = 180,
-                    enabled = (viewModel.timerState != TimerState.RUNNING)
-                )
+            // THEME TOGGLE — TOP RIGHT
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                IconButton(onClick = onThemeToggle) {
+                    Icon(
+                        imageVector = if (isDarkTheme) Icons.Filled.BrightnessHigh else Icons.Filled.BrightnessLow,
+                        contentDescription = "Theme Toggle",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            // PRESETS TITLE
+            Text(
+                text = "PRESETS",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
 
-            // Controls row: reset icon + play circle
+            // PRESET GRID
+            PresetsGrid(
+                presets = viewModel.presets,
+                selectedIndex = selectedPreset,
+                onSelect = {
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    viewModel.selectPreset(it)
+                },
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // MAIN PROGRESS + DIAL
+            Box(contentAlignment = Alignment.Center) {
+
+                // dotted ring
+                GlyphProgressFallback(
+                    progress = progress,
+                    activeColor = Color(0xFFFF2D2D),
+                    inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
+                    modifier = Modifier.size(330.dp)
+                )
+
+                // central dial
+                CircularTimerDial(
+                    modifier = Modifier.size(280.dp),
+                    currentMinutes = (timeRemaining / 1000 / 60).toInt(),
+                    onTimeChange = { mins -> viewModel.setTimerFromDial(mins) },
+                    enabled = (timerState != TimerState.RUNNING)
+                )
+
+                // Text inside ring
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = viewModel.formatTime(timeRemaining),
+                        color = Color.White,
+                        fontSize = 44.sp,
+                        modifier = Modifier.padding(top = 90.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = labelText,
+                fontSize = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // CONTROLS ROW
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 40.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+
+                // RESET BUTTON
                 IconButton(onClick = { viewModel.resetTimer() }) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
@@ -159,60 +198,80 @@ fun PomodoroTimerScreen(viewModel: PomodoroTimerViewModel) {
                     )
                 }
 
-                // big circular play button
-                val playLabel = if (timerState == TimerState.RUNNING) "Pause" else "Start"
-                // small scale animation for tap feedback
-                val scale by animateFloatAsState(targetValue = if (timerState == TimerState.RUNNING) 0.98f else 1f)
-                Box(
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFF2D2D))
-                        .pointerInput(Unit) {
-                            detectTapGestures {
-                                // haptic and toggle
-                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                if (timerState == TimerState.RUNNING) viewModel.pauseTimer() else viewModel.startTimer()
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = playLabel,
-                        tint = Color.White,
-                        modifier = Modifier.size(40.dp)
-                    )
-                }
+                // PLAY BUTTON
+                PlayButtonWithGlow(
+                    isRunning = timerState == TimerState.RUNNING,
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (timerState == TimerState.RUNNING) viewModel.pauseTimer()
+                        else viewModel.startTimer()
+                    }
+                )
 
-                // invisible spacer to balance layout
                 Spacer(modifier = Modifier.size(36.dp))
             }
+        }
+    }
 
-            Spacer(modifier = Modifier.height(8.dp))
+    // Overlay ✔ when done
+    if (showGlyphOverlay) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("✔", color = Color.White, fontSize = 48.sp)
+        }
+    }
+}
 
-            // Display current label and time for accessibility
-            Text(
-                text = viewModel.formatTime(timeRemaining),
-                fontSize = 32.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 6.dp)
-            )
 
-            Text(
-                text = viewModel.presets.getOrNull(viewModel.selectedPreset)?.name ?: "",
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp)
+// ------------------------------------------------------------------
+// PLAY BUTTON WITH GLOW
+// ------------------------------------------------------------------
+
+@Composable
+fun PlayButtonWithGlow(
+    isRunning: Boolean,
+    onClick: () -> Unit
+) {
+    val infiniteTransition = rememberInfiniteTransition()
+
+    val glowAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = if (isRunning) 0.9f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 1400
+                0.3f at 0
+                0.9f at 700
+                0.3f at 1400
+            }
+        )
+    )
+
+    Box(contentAlignment = Alignment.Center) {
+
+        Canvas(modifier = Modifier.size(120.dp)) {
+            drawCircle(
+                color = Color(0xFFFF2D2D).copy(alpha = glowAlpha),
+                radius = size.minDimension / 2f
             )
         }
 
-        // AnimatedGlyph overlay when finished (center)
-        if (showGlyph) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                AnimatedGlyph(visible = true, modifier = Modifier.size(320.dp))
-            }
+        Box(
+            modifier = Modifier
+                .size(88.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFFF2D2D))
+                .pointerInput(Unit) { detectTapGestures { onClick() } },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(42.dp)
+            )
         }
     }
 }
