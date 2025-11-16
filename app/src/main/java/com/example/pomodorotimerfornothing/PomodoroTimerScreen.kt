@@ -145,11 +145,15 @@ fun PomodoroTimerScreen(
             // MAIN PROGRESS + DIAL
             Box(contentAlignment = Alignment.Center) {
 
-                // --- Theme-aware colors for the dotted ring ---
+                // ACTIVE dot: always your theme primary (red)
                 val activeDotColor = MaterialTheme.colorScheme.primary
-                val inactiveDotColor = MaterialTheme.colorScheme.onSurface.copy(
-                    alpha = if (isDarkTheme) 0.15f else 0.25f
-                )
+
+                // INACTIVE dot: full contrast, no alpha tricks
+                val inactiveDotColor = if (isDarkTheme) {
+                    Color.White       // visible on black
+                } else {
+                    Color.Black       // visible on white
+                }
 
                 GlyphProgressFallback(
                     progress = progress,
@@ -157,8 +161,8 @@ fun PomodoroTimerScreen(
                     inactiveColor = inactiveDotColor,
                     modifier = Modifier.size(330.dp),
                     dotCount = 60,
-                    activeDotSize = 4.dp,
-                    inactiveDotSize = 2.dp
+                    activeDotSize = 5.dp,
+                    inactiveDotSize = 3.dp
                 )
 
                 // central dial

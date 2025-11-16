@@ -17,15 +17,14 @@ import kotlin.math.sin
 
 @Composable
 fun GlyphProgressFallback(
-    progress: Float,                  // 0f–1f
+    progress: Float,
     modifier: Modifier = Modifier,
     activeColor: Color,
     inactiveColor: Color,
     dotCount: Int = 60,
     activeDotSize: Dp = 4.dp,
     inactiveDotSize: Dp = 2.dp,
-    activeAlpha: Float = 1f,
-    inactiveAlpha: Float = 0.25f
+    // removed alpha params (not needed)
 ) {
     val clampedTarget = progress.coerceIn(0f, 1f)
 
@@ -51,7 +50,7 @@ fun GlyphProgressFallback(
         for (i in 0 until dotCount) {
 
             val angleDeg = i * step - 90f
-            val angleRad = Math.toRadians(angleDeg.toDouble())   // ✅ FIXED
+            val angleRad = Math.toRadians(angleDeg.toDouble())
 
             val x = cx + radius * cos(angleRad).toFloat()
             val y = cy + radius * sin(angleRad).toFloat()
@@ -61,8 +60,8 @@ fun GlyphProgressFallback(
             drawCircle(
                 color = if (isActive) activeColor else inactiveColor,
                 radius = if (isActive) activePx else inactivePx,
-                center = Offset(x, y),
-                alpha = if (isActive) activeAlpha else inactiveAlpha
+                center = Offset(x, y)
+                // ❗ no alpha here
             )
         }
     }
