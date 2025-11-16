@@ -145,12 +145,20 @@ fun PomodoroTimerScreen(
             // MAIN PROGRESS + DIAL
             Box(contentAlignment = Alignment.Center) {
 
-                // dotted ring
+                // --- Theme-aware colors for the dotted ring ---
+                val activeDotColor = MaterialTheme.colorScheme.primary
+                val inactiveDotColor = MaterialTheme.colorScheme.onSurface.copy(
+                    alpha = if (isDarkTheme) 0.15f else 0.25f
+                )
+
                 GlyphProgressFallback(
                     progress = progress,
-                    activeColor = Color(0xFFFF2D2D),
-                    inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
-                    modifier = Modifier.size(330.dp)
+                    activeColor = activeDotColor,
+                    inactiveColor = inactiveDotColor,
+                    modifier = Modifier.size(330.dp),
+                    dotCount = 60,
+                    activeDotSize = 4.dp,
+                    inactiveDotSize = 2.dp
                 )
 
                 // central dial
@@ -162,10 +170,11 @@ fun PomodoroTimerScreen(
                 )
 
                 // Text inside ring
+                // Text inside ring (theme-aware)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = viewModel.formatTime(timeRemaining),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface, // adapts to light/dark
                         fontSize = 44.sp,
                         modifier = Modifier.padding(top = 90.dp)
                     )
@@ -219,7 +228,7 @@ fun PomodoroTimerScreen(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            Text("✔", color = Color.White, fontSize = 48.sp)
+            Text("✔", color = MaterialTheme.colorScheme.onBackground, fontSize = 48.sp)
         }
     }
 }
