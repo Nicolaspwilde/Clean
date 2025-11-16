@@ -1,7 +1,8 @@
 package com.example.pomodorotimerfornothing
 
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.DisposableEffect
+import com.example.pomodorotimerfornothing.util.TickSoundManager
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
@@ -10,8 +11,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.BrightnessLow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -51,7 +50,34 @@ fun PomodoroTimerScreen(
 
     val labelText = viewModel.presets[selectedPreset].name
 
+    // show finished overlay flag
     var showGlyphOverlay by remember { mutableStateOf(false) }
+
+    // --- TICK SOUND MANAGER: start/stop while running ---
+    val tickManager = remember { TickSoundManager(context) }
+    var tickEnabled by remember { mutableStateOf(true) }
+
+
+    // Start/stop ticking when timerState or toggle changes
+    LaunchedEffect(timerState, tickEnabled) {
+        if (!tickEnabled) {
+            tickManager.stopTicking()
+        } else {
+            when (timerState) {
+                TimerState.RUNNING -> tickManager.startTicking()
+                else -> tickManager.stopTicking()
+            }
+        }
+    }
+
+    // Ensure resource cleanup when composable is disposed
+    DisposableEffect(Unit) {
+        onDispose {
+            tickManager.stopTicking()
+            tickManager.release()
+        }
+    }
+
 
     // FINISH ANIMATION
     LaunchedEffect(viewModel) {
@@ -145,12 +171,24 @@ fun PomodoroTimerScreen(
             // MAIN PROGRESS + DIAL
             Box(contentAlignment = Alignment.Center) {
 
-                // dotted ring
+                // ACTIVE dot: always your theme primary (red)
+                val activeDotColor = MaterialTheme.colorScheme.primary
+
+                // INACTIVE dot: full contrast, no alpha tricks
+                val inactiveDotColor = if (isDarkTheme) {
+                    Color.White       // visible on black
+                } else {
+                    Color.Black       // visible on white
+                }
+
                 GlyphProgressFallback(
                     progress = progress,
-                    activeColor = Color(0xFFFF2D2D),
-                    inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
-                    modifier = Modifier.size(330.dp)
+                    activeColor = activeDotColor,
+                    inactiveColor = inactiveDotColor,
+                    modifier = Modifier.size(330.dp),
+                    dotCount = 60,
+                    activeDotSize = 5.dp,
+                    inactiveDotSize = 3.dp
                 )
 
                 // central dial
@@ -162,10 +200,11 @@ fun PomodoroTimerScreen(
                 )
 
                 // Text inside ring
+                // Text inside ring (theme-aware)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = viewModel.formatTime(timeRemaining),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface, // adapts to light/dark
                         fontSize = 44.sp,
                         modifier = Modifier.padding(top = 90.dp)
                     )
@@ -219,7 +258,7 @@ fun PomodoroTimerScreen(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            Text("✔", color = Color.White, fontSize = 48.sp)
+            Text("✔", color = MaterialTheme.colorScheme.onBackground, fontSize = 48.sp)
         }
     }
 }
