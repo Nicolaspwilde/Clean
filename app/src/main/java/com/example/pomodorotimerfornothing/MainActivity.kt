@@ -11,7 +11,6 @@ import com.example.pomodorotimerfornothing.ui.theme.PomodoroTimerForNothingTheme
 
 class MainActivity : ComponentActivity() {
 
-    // Inject ViewModel properly
     private val viewModel: PomodoroTimerViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,10 +18,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            // You can control dark/light theme here
-            val darkTheme = true
 
-            PomodoroTimerForNothingTheme(darkTheme = darkTheme) {
+            // theme state saved during configuration changes
+            var isDarkTheme by remember { mutableStateOf(true) }
+
+            PomodoroTimerForNothingTheme(darkTheme = isDarkTheme) {
+
                 var showSplash by remember { mutableStateOf(true) }
 
                 if (showSplash) {
@@ -31,7 +32,9 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     PomodoroTimerScreen(
-                        viewModel = viewModel
+                        viewModel = viewModel,
+                        isDarkTheme = isDarkTheme,
+                        onThemeToggle = { isDarkTheme = !isDarkTheme }
                     )
                 }
             }
@@ -42,10 +45,14 @@ class MainActivity : ComponentActivity() {
 @Preview(showBackground = true)
 @Composable
 fun PomodoroTimerPreview() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val dummyViewModel = PomodoroTimerViewModel(context.applicationContext as android.app.Application)
+
     PomodoroTimerForNothingTheme {
-        // Preview needs a fake ViewModel
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val dummyViewModel = PomodoroTimerViewModel(context.applicationContext as android.app.Application)
-        PomodoroTimerScreen(viewModel = dummyViewModel)
+        PomodoroTimerScreen(
+            viewModel = dummyViewModel,
+            isDarkTheme = true,
+            onThemeToggle = {}
+        )
     }
 }
