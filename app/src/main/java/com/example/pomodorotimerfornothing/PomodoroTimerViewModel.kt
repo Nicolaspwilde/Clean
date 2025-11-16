@@ -9,7 +9,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlin.math.max
 
 data class TimerPreset(
     val name: String,
@@ -20,160 +23,200 @@ enum class TimerState {
     IDLE, RUNNING, PAUSED
 }
 
+sealed class TimerEvent {
+    object Finished : TimerEvent()
+}
+
 class PomodoroTimerViewModel(application: Application) : AndroidViewModel(application) {
-    var timeRemaining by mutableLongStateOf(25 * 60 * 1000L) // Default 25 minutes in milliseconds
+
+    var timeRemaining by mutableLongStateOf(25 * 60 * 1000L) // default 25 min
         private set
-    
+
     var timerState by mutableStateOf(TimerState.IDLE)
         private set
-    
+
     var selectedPreset by mutableStateOf(0)
         private set
-    
+
     var customDurationMinutes by mutableStateOf(30)
         private set
-    
+
     var showCustomTimerDialog by mutableStateOf(false)
         private set
-    
+
+    // new: expose progress 0f..1f for UI fallback progress indicator
+    var progress by mutableStateOf(0f)
+        private set
+
     private var timerJob: Job? = null
     private val soundManager = SoundManager(application)
-    private val glyphService = NothingGlyphService(application)
-    
+    // removed glyphService
+
+    // event flow — UI can collect for one-shot events like Finished
+    private val _events = MutableSharedFlow<TimerEvent>()
+    val events = _events.asSharedFlow()
+
     val presets = listOf(
         TimerPreset("Pomodoro", 25),
         TimerPreset("Short Break", 5),
         TimerPreset("Long Break", 15),
         TimerPreset("Focus", 45),
         TimerPreset("Quick", 10),
-        TimerPreset("Custom", -1) // -1 indicates custom timer
+        TimerPreset("Custom", -1) // -1 = custom
     )
-    
+
     init {
         timeRemaining = presets[0].durationMinutes * 60 * 1000L
+        progress = 0f
     }
-    
+
     fun selectPreset(index: Int) {
-        // Allow preset changes when IDLE or PAUSED (not when RUNNING)
         if (timerState == TimerState.IDLE || timerState == TimerState.PAUSED) {
             selectedPreset = index
-            if (presets[index].durationMinutes == -1) {
-                // Custom timer - use customDurationMinutes
-                timeRemaining = customDurationMinutes * 60 * 1000L
-            } else {
-                timeRemaining = presets[index].durationMinutes * 60 * 1000L
-            }
+            timeRemaining =
+                if (presets[index].durationMinutes == -1)
+                    customDurationMinutes * 60 * 1000L
+                else
+                    presets[index].durationMinutes * 60 * 1000L
+            // update progress on preset change
+            progress = 0f
         }
     }
-    
+
     fun openCustomTimerDialog() {
         showCustomTimerDialog = true
     }
-    
+
     fun closeCustomTimerDialog() {
         showCustomTimerDialog = false
     }
-    
+
     fun setCustomTimer(minutes: Int) {
-        if (minutes > 0 && minutes <= 999) {
+        if (minutes in 1..999) {
             customDurationMinutes = minutes
-            // Update timer if custom is selected or if timer is paused/idle
-            if (selectedPreset == presets.size - 1 || timerState == TimerState.IDLE || timerState == TimerState.PAUSED) {
+
+            if (selectedPreset == presets.size - 1 || timerState != TimerState.RUNNING) {
                 if (selectedPreset == presets.size - 1) {
                     timeRemaining = customDurationMinutes * 60 * 1000L
                 }
             }
             closeCustomTimerDialog()
+            // reset progress
+            progress = 0f
         }
     }
-    
+
     fun setTimerFromDial(minutes: Int) {
-        if (minutes > 0 && minutes <= 999 && (timerState == TimerState.IDLE || timerState == TimerState.PAUSED)) {
-            // Check if minutes match any preset
-            val matchingPresetIndex = presets.indexOfFirst { 
-                it.durationMinutes == minutes && it.durationMinutes != -1 
+        if (minutes in 1..999 && timerState != TimerState.RUNNING) {
+
+            val matchingPresetIndex = presets.indexOfFirst {
+                it.durationMinutes == minutes && it.durationMinutes != -1
             }
-            
+
             if (matchingPresetIndex != -1) {
-                // Match found - use preset
+                // exact preset match
                 selectPreset(matchingPresetIndex)
             } else {
-                // No match - switch to custom
+                // use custom
                 customDurationMinutes = minutes
-                selectedPreset = presets.size - 1 // Custom preset index
+                selectedPreset = presets.size - 1
                 timeRemaining = customDurationMinutes * 60 * 1000L
+                progress = 0f
             }
         }
     }
-    
+
     fun startTimer() {
         if (timerState == TimerState.IDLE || timerState == TimerState.PAUSED) {
+
+            // previously: glyphService.pulseOnStart()
+            // now: we rely on UI to show a one-shot animation when collecting events if desired
+
             timerState = TimerState.RUNNING
             timerJob = viewModelScope.launch {
-                val initialTime = if (presets[selectedPreset].durationMinutes == -1) {
-                    customDurationMinutes * 60 * 1000L
-                } else {
-                    presets[selectedPreset].durationMinutes * 60 * 1000L
-                }
-                
+
+                val initialTime =
+                    if (presets[selectedPreset].durationMinutes == -1)
+                        customDurationMinutes * 60 * 1000L
+                    else
+                        presets[selectedPreset].durationMinutes * 60 * 1000L
+
+                // guard against zero
+                val initTimeSafe = max(initialTime, 1L)
+
                 while (timeRemaining > 0 && timerState == TimerState.RUNNING) {
                     delay(100)
-                    timeRemaining -= 100
-                    
-                    // Update glyph progress
-                    val progress = 1f - (timeRemaining.toFloat() / initialTime.toFloat())
-                    glyphService.setProgress(progress)
+                    timeRemaining = max(0L, timeRemaining - 100L)
+
+                    // compute progress (0..1)
+                    val computedProgress = 1f - (timeRemaining.toFloat() / initTimeSafe.toFloat())
+                    progress = computedProgress.coerceIn(0f, 1f)
+
+                    // previously: glyphService.updateProgress(progress)
+                    // now UI can read `progress` and render fallback progress ring
                 }
+
                 if (timeRemaining <= 0) {
                     timerState = TimerState.IDLE
-                    // Reset to the selected preset duration
-                    if (presets[selectedPreset].durationMinutes == -1) {
-                        timeRemaining = customDurationMinutes * 60 * 1000L
-                    } else {
-                        timeRemaining = presets[selectedPreset].durationMinutes * 60 * 1000L
-                    }
-                    // Play alarm sound when timer ends
+
+                    timeRemaining =
+                        if (presets[selectedPreset].durationMinutes == -1)
+                            customDurationMinutes * 60 * 1000L
+                        else
+                            presets[selectedPreset].durationMinutes * 60 * 1000L
+
+                    // Play alarm sound
                     soundManager.playAlarm()
-                    glyphService.stop()
+
+                    // previously: glyphService.turnOff()
+                    // now emit finished event so UI can show the one-shot AnimatedGlyph effect
+                    _events.emit(TimerEvent.Finished)
+
+                    // reset progress
+                    progress = 0f
                 }
             }
         }
     }
-    
+
     fun pauseTimer() {
         if (timerState == TimerState.RUNNING) {
             timerState = TimerState.PAUSED
             timerJob?.cancel()
-            glyphService.stop()
+            // previously: glyphService.turnOff()
+            // no-op now
         }
     }
-    
+
     fun resetTimer() {
         timerJob?.cancel()
         timerState = TimerState.IDLE
-        if (presets[selectedPreset].durationMinutes == -1) {
-            timeRemaining = customDurationMinutes * 60 * 1000L
-        } else {
-            timeRemaining = presets[selectedPreset].durationMinutes * 60 * 1000L
-        }
+
+        timeRemaining =
+            if (presets[selectedPreset].durationMinutes == -1)
+                customDurationMinutes * 60 * 1000L
+            else
+                presets[selectedPreset].durationMinutes * 60 * 1000L
+
         soundManager.stopAlarm()
-        glyphService.stop()
+        // previously: glyphService.turnOff()
+        progress = 0f
     }
-    
+
     fun stopAlarm() {
         soundManager.stopAlarm()
     }
-    
+
     override fun onCleared() {
         super.onCleared()
         soundManager.release()
+        // previously: glyphService.shutdown() — removed
     }
-    
+
     fun formatTime(milliseconds: Long): String {
         val totalSeconds = milliseconds / 1000
         val minutes = totalSeconds / 60
         val seconds = totalSeconds % 60
-        return String.format("%02d:%02d", minutes, seconds)
+        return "%02d:%02d".format(minutes, seconds)
     }
 }
-
