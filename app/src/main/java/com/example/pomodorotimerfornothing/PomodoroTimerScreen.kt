@@ -1,6 +1,8 @@
 package com.example.pomodorotimerfornothing
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.runtime.DisposableEffect
+import com.example.pomodorotimerfornothing.util.TickSoundManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -51,7 +53,34 @@ fun PomodoroTimerScreen(
 
     val labelText = viewModel.presets[selectedPreset].name
 
+    // show finished overlay flag
     var showGlyphOverlay by remember { mutableStateOf(false) }
+
+    // --- TICK SOUND MANAGER: start/stop while running ---
+    val tickManager = remember { TickSoundManager(context) }
+    var tickEnabled by remember { mutableStateOf(true) }
+
+
+    // Start/stop ticking when timerState or toggle changes
+    LaunchedEffect(timerState, tickEnabled) {
+        if (!tickEnabled) {
+            tickManager.stopTicking()
+        } else {
+            when (timerState) {
+                TimerState.RUNNING -> tickManager.startTicking()
+                else -> tickManager.stopTicking()
+            }
+        }
+    }
+
+    // Ensure resource cleanup when composable is disposed
+    DisposableEffect(Unit) {
+        onDispose {
+            tickManager.stopTicking()
+            tickManager.release()
+        }
+    }
+
 
     // FINISH ANIMATION
     LaunchedEffect(viewModel) {
