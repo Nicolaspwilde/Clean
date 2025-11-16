@@ -53,8 +53,8 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     
     // Material Icons Extended (for Pause icon)
-    implementation("androidx.compose.material:material-icons-extended:1.5.4")
-    
+    implementation("androidx.compose.material:material-icons-extended")
+
     // ViewModel
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")

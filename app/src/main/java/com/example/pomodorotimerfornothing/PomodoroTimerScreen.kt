@@ -1,311 +1,277 @@
 package com.example.pomodorotimerfornothing
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.BrightnessLow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pomodorotimerfornothing.ui.GlyphProgressFallback
+import com.example.pomodorotimerfornothing.ui.PresetsGrid
+import com.example.pomodorotimerfornothing.util.NotificationUtil
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 fun PomodoroTimerScreen(
-    viewModel: PomodoroTimerViewModel = viewModel(),
-    isDarkTheme: Boolean = true,
-    onThemeToggle: () -> Unit = {}
+    viewModel: PomodoroTimerViewModel,
+    isDarkTheme: Boolean,
+    onThemeToggle: () -> Unit
 ) {
-    val timeRemaining = viewModel.timeRemaining
-    val timerState = viewModel.timerState
-    val selectedPreset = viewModel.selectedPreset
-    val presets = viewModel.presets
-    
-    // Calculate progress (0f to 1f)
-    val initialTime = if (presets[selectedPreset].durationMinutes == -1) {
-        viewModel.customDurationMinutes * 60 * 1000L
-    } else {
-        presets[selectedPreset].durationMinutes * 60 * 1000L
+    val context = LocalContext.current
+    val view = LocalView.current
+
+    // ViewModel state
+    val timeRemaining by remember { derivedStateOf { viewModel.timeRemaining } }
+    val timerState by remember { derivedStateOf { viewModel.timerState } }
+    val selectedPreset by remember { derivedStateOf { viewModel.selectedPreset } }
+    val progress by remember { derivedStateOf { viewModel.progress } }
+
+    val labelText = viewModel.presets[selectedPreset].name
+
+    var showGlyphOverlay by remember { mutableStateOf(false) }
+
+    // FINISH ANIMATION
+    LaunchedEffect(viewModel) {
+        viewModel.events.collectLatest { event ->
+            if (event is TimerEvent.Finished) {
+                showGlyphOverlay = true
+                kotlinx.coroutines.delay(1200)
+                showGlyphOverlay = false
+            }
+        }
     }
-    val progress = if (initialTime > 0) {
-        1f - (timeRemaining.toFloat() / initialTime.toFloat())
-    } else {
-        0f
+
+    // NOTIFICATION SYNC
+    LaunchedEffect(timerState, timeRemaining) {
+        NotificationUtil.createChannelIfNeeded(context)
+
+        when (timerState) {
+            TimerState.RUNNING -> {
+                val total = viewModel.currentSessionInitialTimeMillis.coerceAtLeast(1L)
+                val elapsed = (total - timeRemaining).coerceAtLeast(0L)
+                val percent = ((elapsed.toFloat() / total) * 100).toInt()
+
+                NotificationUtil.showOrUpdateTimer(
+                    context,
+                    viewModel.formatTime(timeRemaining),
+                    percent
+                )
+            }
+
+            TimerState.PAUSED -> {
+                NotificationUtil.showOrUpdateTimer(
+                    context,
+                    "Paused • ${viewModel.formatTime(timeRemaining)}",
+                    null
+                )
+            }
+
+            else -> NotificationUtil.cancelTimerNotification(context)
+        }
     }
-    
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress,
-        animationSpec = tween(durationMillis = 300),
-        label = "progress"
-    )
-    
+
+    // UI LAYOUT --------------------------------------------------------
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .padding(top = 40.dp, bottom = 20.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .padding(horizontal = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Theme Toggle Button (top right)
-            Box(
+
+            // THEME TOGGLE — TOP RIGHT
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.TopEnd
+                horizontalArrangement = Arrangement.End
             ) {
-                IconButton(
-                    onClick = onThemeToggle,
-                    modifier = Modifier.size(48.dp)
-                ) {
+                IconButton(onClick = onThemeToggle) {
                     Icon(
-                        imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                        contentDescription = if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
+                        imageVector = if (isDarkTheme) Icons.Filled.BrightnessHigh else Icons.Filled.BrightnessLow,
+                        contentDescription = "Theme Toggle",
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
-            
-            Spacer(modifier = Modifier.height(8.dp))
-            
-            // Presets Row
+
+            // PRESETS TITLE
             Text(
                 text = "PRESETS",
-                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 16.dp)
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(bottom = 12.dp)
             )
-            
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                presets.forEachIndexed { index, preset ->
-                    PresetButton(
-                        preset = preset,
-                        isSelected = index == selectedPreset,
-                        enabled = timerState == TimerState.IDLE || timerState == TimerState.PAUSED,
-                        onClick = { 
-                            if (preset.durationMinutes == -1) {
-                                // Custom timer - open dialog
-                                viewModel.openCustomTimerDialog()
-                            } else {
-                                viewModel.selectPreset(index)
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            
-            // Custom Timer Dialog
-            if (viewModel.showCustomTimerDialog) {
-                CustomTimerDialog(
-                    onDismiss = { viewModel.closeCustomTimerDialog() },
-                    onConfirm = { minutes ->
-                        viewModel.setCustomTimer(minutes)
-                        // Select custom preset after setting
-                        viewModel.selectPreset(presets.size - 1)
-                    },
-                    currentMinutes = viewModel.customDurationMinutes
-                )
-            }
-            
-            // Timer Circle with Circular Dial
-            Box(
-                modifier = Modifier.size(280.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                // Background circle
-                Box(
-                    modifier = Modifier
-                        .size(280.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface)
-                )
-                
-                // Circular Timer Dial (shows progress and allows dragging)
-                val currentMinutes = if (presets[selectedPreset].durationMinutes == -1) {
-                    viewModel.customDurationMinutes
-                } else {
-                    presets[selectedPreset].durationMinutes
-                }
-                
-                CircularTimerDial(
-                    modifier = Modifier.size(280.dp),
-                    onTimeChange = { minutes ->
-                        viewModel.setTimerFromDial(minutes)
-                    },
-                    currentMinutes = currentMinutes,
-                    enabled = timerState == TimerState.IDLE || timerState == TimerState.PAUSED
-                )
-                
-                // Nothing Glyph Progress Indicator (for Nothing Phone glyph lights)
-                NothingGlyphProgress(
-                    progress = animatedProgress,
-                    modifier = Modifier.size(280.dp),
-                    activeColor = MaterialTheme.colorScheme.primary,
-                    inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+
+            // PRESET GRID
+            PresetsGrid(
+                presets = viewModel.presets,
+                selectedIndex = selectedPreset,
+                onSelect = {
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    viewModel.selectPreset(it)
+                },
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // MAIN PROGRESS + DIAL
+            Box(contentAlignment = Alignment.Center) {
+
+                // dotted ring
+                GlyphProgressFallback(
+                    progress = progress,
+                    activeColor = Color(0xFFFF2D2D),
+                    inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
+                    modifier = Modifier.size(330.dp)
                 )
 
-                // Time Text
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
+                // central dial
+                CircularTimerDial(
+                    modifier = Modifier.size(280.dp),
+                    currentMinutes = (timeRemaining / 1000 / 60).toInt(),
+                    onTimeChange = { mins -> viewModel.setTimerFromDial(mins) },
+                    enabled = (timerState != TimerState.RUNNING)
+                )
+
+                // Text inside ring
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = viewModel.formatTime(timeRemaining),
-                        fontSize = 56.sp,
-                        fontWeight = FontWeight.Light,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = if (presets[selectedPreset].durationMinutes == -1) {
-                            "CUSTOM (${viewModel.customDurationMinutes}m)"
-                        } else {
-                            presets[selectedPreset].name.uppercase()
-                        },
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 2.sp
+                        color = Color.White,
+                        fontSize = 44.sp,
+                        modifier = Modifier.padding(top = 90.dp)
                     )
                 }
             }
-            
-            Spacer(modifier = Modifier.height(48.dp))
-            
-            // Control Buttons
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = labelText,
+                fontSize = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // CONTROLS ROW
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Reset Button
-                IconButton(
-                    onClick = { viewModel.resetTimer() },
-                    modifier = Modifier.size(56.dp)
-                ) {
+
+                // RESET BUTTON
+                IconButton(onClick = { viewModel.resetTimer() }) {
                     Icon(
-                        imageVector = Icons.Filled.Refresh,
+                        imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Reset",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                        modifier = Modifier.size(36.dp)
                     )
                 }
-                
-                Spacer(modifier = Modifier.width(32.dp))
-                
-                // Play/Pause Button (also stops alarm if playing)
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable {
-                            // If alarm is playing, stop it first
-                            viewModel.stopAlarm()
-                            when (timerState) {
-                                TimerState.IDLE, TimerState.PAUSED -> viewModel.startTimer()
-                                TimerState.RUNNING -> viewModel.pauseTimer()
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (timerState == TimerState.RUNNING) {
-                            Icons.Filled.Pause
-                        } else {
-                            Icons.Filled.PlayArrow
-                        },
-                        contentDescription = if (timerState == TimerState.RUNNING) "Pause" else "Start",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-                
-                Spacer(modifier = Modifier.width(32.dp))
-                
-                // Placeholder for symmetry
-                Spacer(modifier = Modifier.size(56.dp))
+
+                // PLAY BUTTON
+                PlayButtonWithGlow(
+                    isRunning = timerState == TimerState.RUNNING,
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (timerState == TimerState.RUNNING) viewModel.pauseTimer()
+                        else viewModel.startTimer()
+                    }
+                )
+
+                Spacer(modifier = Modifier.size(36.dp))
             }
+        }
+    }
+
+    // Overlay ✔ when done
+    if (showGlyphOverlay) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("✔", color = Color.White, fontSize = 48.sp)
         }
     }
 }
 
+
+// ------------------------------------------------------------------
+// PLAY BUTTON WITH GLOW
+// ------------------------------------------------------------------
+
 @Composable
-fun PresetButton(
-    preset: TimerPreset,
-    isSelected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+fun PlayButtonWithGlow(
+    isRunning: Boolean,
+    onClick: () -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surface
-                }
-            )
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = preset.name,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (isSelected) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
+    val infiniteTransition = rememberInfiniteTransition()
+
+    val glowAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = if (isRunning) 0.9f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 1400
+                0.3f at 0
+                0.9f at 700
+                0.3f at 1400
+            }
         )
+    )
+
+    Box(contentAlignment = Alignment.Center) {
+
+        Canvas(modifier = Modifier.size(120.dp)) {
+            drawCircle(
+                color = Color(0xFFFF2D2D).copy(alpha = glowAlpha),
+                radius = size.minDimension / 2f
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(88.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFFF2D2D))
+                .pointerInput(Unit) { detectTapGestures { onClick() } },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(42.dp)
+            )
+        }
     }
 }
-
