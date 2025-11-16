@@ -48,6 +48,10 @@ class PomodoroTimerViewModel(application: Application) : AndroidViewModel(applic
     var progress by mutableStateOf(0f)
         private set
 
+    // new: total millis for the current session (used by UI and notifications)
+    var currentSessionInitialTimeMillis by mutableLongStateOf(25 * 60 * 1000L)
+        private set
+
     private var timerJob: Job? = null
     private val soundManager = SoundManager(application)
     // removed glyphService
@@ -67,6 +71,7 @@ class PomodoroTimerViewModel(application: Application) : AndroidViewModel(applic
 
     init {
         timeRemaining = presets[0].durationMinutes * 60 * 1000L
+        currentSessionInitialTimeMillis = timeRemaining
         progress = 0f
     }
 
@@ -78,7 +83,9 @@ class PomodoroTimerViewModel(application: Application) : AndroidViewModel(applic
                     customDurationMinutes * 60 * 1000L
                 else
                     presets[index].durationMinutes * 60 * 1000L
-            // update progress on preset change
+
+            // update session total & reset progress
+            currentSessionInitialTimeMillis = timeRemaining
             progress = 0f
         }
     }
@@ -101,7 +108,8 @@ class PomodoroTimerViewModel(application: Application) : AndroidViewModel(applic
                 }
             }
             closeCustomTimerDialog()
-            // reset progress
+            // reset progress and session total
+            currentSessionInitialTimeMillis = timeRemaining
             progress = 0f
         }
     }
@@ -121,6 +129,7 @@ class PomodoroTimerViewModel(application: Application) : AndroidViewModel(applic
                 customDurationMinutes = minutes
                 selectedPreset = presets.size - 1
                 timeRemaining = customDurationMinutes * 60 * 1000L
+                currentSessionInitialTimeMillis = timeRemaining
                 progress = 0f
             }
         }
@@ -141,8 +150,9 @@ class PomodoroTimerViewModel(application: Application) : AndroidViewModel(applic
                     else
                         presets[selectedPreset].durationMinutes * 60 * 1000L
 
-                // guard against zero
-                val initTimeSafe = max(initialTime, 1L)
+                // set and guard current session millis (used by notification)
+                currentSessionInitialTimeMillis = max(initialTime, 1L)
+                val initTimeSafe = currentSessionInitialTimeMillis
 
                 while (timeRemaining > 0 && timerState == TimerState.RUNNING) {
                     delay(100)
@@ -172,7 +182,8 @@ class PomodoroTimerViewModel(application: Application) : AndroidViewModel(applic
                     // now emit finished event so UI can show the one-shot AnimatedGlyph effect
                     _events.emit(TimerEvent.Finished)
 
-                    // reset progress
+                    // reset progress and session total (prepare for next start)
+                    currentSessionInitialTimeMillis = timeRemaining
                     progress = 0f
                 }
             }
@@ -198,6 +209,8 @@ class PomodoroTimerViewModel(application: Application) : AndroidViewModel(applic
             else
                 presets[selectedPreset].durationMinutes * 60 * 1000L
 
+        // update session total and reset progress
+        currentSessionInitialTimeMillis = timeRemaining
         soundManager.stopAlarm()
         // previously: glyphService.turnOff()
         progress = 0f
